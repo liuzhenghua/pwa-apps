@@ -176,3 +176,33 @@ export function applySharedAlertResults(
   }));
   return changed ? { ...state, accounts } : state;
 }
+
+function ruleDefinitions(state: AlertState) {
+  const definitions = new Map<string, string>();
+  const collect = (scope: string, groups: Record<string, { alerts: PriceAlert[] }>) => {
+    for (const [name, { alerts }] of Object.entries(groups)) {
+      for (const { id, symbol, name: stock, kind, price } of alerts) {
+        definitions.set(JSON.stringify([scope, name, id]), JSON.stringify([symbol, stock, kind, price]));
+      }
+    }
+  };
+  collect('account', state.accounts ?? {});
+  collect('device', state.devices);
+  return definitions;
+}
+
+export function compareAlertRules(before: AlertState, after: AlertState) {
+  const previous = ruleDefinitions(before);
+  const next = ruleDefinitions(after);
+  let added = 0;
+  let modified = 0;
+  let removed = 0;
+  for (const [id, rule] of next) {
+    if (!previous.has(id)) added++;
+    else if (previous.get(id) !== rule) modified++;
+  }
+  for (const id of previous.keys()) {
+    if (!next.has(id)) removed++;
+  }
+  return { added, modified, removed, total: next.size };
+}

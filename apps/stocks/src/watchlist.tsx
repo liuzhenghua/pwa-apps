@@ -315,7 +315,7 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
   }
 
   const addMode = editor?.type === 'add';
-  const lockEditor = busy && editor?.type !== 'stock' && editor?.type !== 'alerts';
+  const lockEditor = busy && !addMode && editor?.type !== 'stock' && editor?.type !== 'alerts';
   const detail = editor?.type === 'detail' ? editor : undefined;
   const editorSymbol = editor && editor.type !== 'add' ? symbolFor(editor.stock) : undefined;
   const editorQuote = editorSymbol ? quotes.get(editorSymbol) : undefined;
@@ -388,7 +388,7 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
       <h1>持仓</h1>
       <div className="watch-toolbar-actions">
         <button type="button" disabled={loading || !ledger.stocks.length} onClick={refresh}><RefreshCw size={16} />{loading ? '更新中…' : '刷新行情'}</button>
-        <button type="button" className="primary" disabled={busy} onClick={() => open({ type: 'add' })}><Plus size={17} />添加股票</button>
+        <button type="button" className="primary" onClick={() => open({ type: 'add' })}><Plus size={17} />添加股票</button>
       </div>
     </div>
     {ledger.stocks.length === 0 && <section className="panel empty"><h2>还没有股票</h2><p>输入股票代码，开始记录最近的买卖价格。</p></section>}
@@ -514,7 +514,7 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
             <p className="muted">可随时结束当前做 T 周期。已配对的收益归入本周期，交易流水和实际持仓统计会保留。</p>
           </> : detail ? <RecordDetail entry={detail.entry} quote={editorQuote} missing={!!editorSymbol && missing.has(editorSymbol)} /> : <>
             {addMode ? <label className="watch-input">股票代码
-              <input value={value ?? ''} onChange={event => setValue(event.target.value)} required disabled={busy}
+              <input value={value ?? ''} onChange={event => setValue(event.target.value)} required
                 inputMode="numeric" maxLength={6} />
             </label> : <div className="watch-input">
               <label htmlFor="watch-price">价格（元）</label>
@@ -561,7 +561,7 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
             <button type="button" className="danger wide" disabled={busy} onClick={async () => {
               if (await removeTrade(detail.stock.id, detail.tradeIndex!, { ...detail.entry, kind: detail.kind })) dialog.current?.close();
             }}>删除这笔</button>
-          </div> : <div className="editor-footer"><button className="primary wide" disabled={busy}>保存</button></div>}
+          </div> : <div className="editor-footer"><button className="primary wide" disabled={busy}>{addMode && busy ? '请稍候…' : '保存'}</button></div>}
       </form>}
     </dialog>
   </>;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alertAccount, applySharedAlertResults, enrollAlertDevice, sharedAlertTargets } from '../src/alerts.ts';
+import { alertAccount, applySharedAlertResults, compareAlertRules, enrollAlertDevice, sharedAlertTargets } from '../src/alerts.ts';
 
 const reminder = { id: 'alert', name: '紫金矿业', symbol: 'sh601899', kind: 'buy', price: 2249 };
 const phone = { endpoint: 'https://push.example/phone', keys: { p256dh: 'phone', auth: 'phone' } };
@@ -31,4 +31,14 @@ test('partial delivery retries only remaining devices and completes after expira
   const expired = applySharedAlertResults(partial, new Map(), new Map([[key('shared', 'desktop'), desktop.endpoint]]));
   assert.ok(alertAccount(expired, 'shared').alerts[0].triggeredAt);
   assert.deepEqual(alertAccount(expired, 'shared').devices, { phone });
+});
+
+test('rule change counts exclude delivery status changes', () => {
+  const before = { devices: {}, accounts: { shared: { devices: {}, alerts: [
+    reminder, { ...reminder, id: 'retained' }, { ...reminder, id: 'removed' },
+  ] } } };
+  const after = { devices: {}, accounts: { shared: { devices: {}, alerts: [
+    { ...reminder, price: 2250 }, { ...reminder, id: 'retained', triggeredAt: sentAt }, { ...reminder, id: 'new' },
+  ] } } };
+  assert.deepEqual(compareAlertRules(before, after), { added: 1, modified: 1, removed: 1, total: 3 });
 });

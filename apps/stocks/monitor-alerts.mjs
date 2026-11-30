@@ -2,7 +2,7 @@ import { createECDH } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { generateRequestDetails, generateVAPIDKeys, getVapidHeaders } from 'web-push';
-import { applySharedAlertResults, matchesAlert, openAlerts, requireAlerts, sharedAlertTargets } from './src/alerts.ts';
+import { applySharedAlertResults, compareAlertRules, matchesAlert, openAlerts, requireAlerts, sharedAlertTargets } from './src/alerts.ts';
 import { decrypt, encrypt } from './src/backup.ts';
 import { money } from './src/format.ts';
 import { fetchQuotes } from './src/quotes.ts';
@@ -10,6 +10,22 @@ import { fetchQuotes } from './src/quotes.ts';
 const minute = 60_000;
 const maxQuoteAge = 2 * minute;
 const ruleRefreshInterval = 30 * minute;
+
+const logTime = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium',
+});
+
+function log(message, output = console.log) {
+  output('[' + logTime.format(new Date()) + ' 北京时间] ' + message);
+}
+
+async function withContext(operation, label) {
+  try {
+    return await operation;
+  } catch (error) {
+    throw Error(label + '：' + (error instanceof Error ? error.message : String(error)));
+  }
+}
 
 function required(key) {
   if (!process.env[key]?.trim()) throw Error('请配置 ' + key);
@@ -121,6 +137,14 @@ async function main() {
   }
 
   let cachedRules = initial;
+  function applyRules(next) {
+    const { added, modified, removed, total } = compareAlertRules(cachedRules, next);
+    cachedRules = next;
+    if (added || modified || removed) {
+      log('提醒规则已更新 · 新增 ' + added + ' 条 · 调整 ' + modified + ' 条 · 移除 ' + removed + ' 条 · 共 ' + total + ' 条');
+    }
+  }
+
   let rulesReadAt = Date.now();
   const delivered = new Map();
   const expired = new Map();
@@ -130,7 +154,7 @@ async function main() {
   async function saveResults() {
     if (!hasResults()) return;
     const accounts = [...new Set([...sharedDelivered.keys(), ...sharedExpired.keys()].map(key => JSON.parse(key)[0]))];
-    const updated = await remote.update(current => {
+    const updated = await withContext(remote.update(current => {
       const state = checkedState(current);
       let changed = false;
       const devices = Object.fromEntries(Object.entries(state.devices).map(([id, device]) => {
@@ -142,10 +166,10 @@ async function main() {
         return [id, { ...device, alerts, subscription: stale ? undefined : device.subscription }];
       }));
       return applySharedAlertResults(changed ? { ...state, devices } : state, sharedDelivered, sharedExpired);
-    }, accounts);
+    }, accounts), '回写推送状态失败');
     const cachedAccounts = { ...cachedRules.accounts };
     for (const name of accounts) delete cachedAccounts[name];
-    cachedRules = { ...updated, accounts: { ...cachedAccounts, ...updated.accounts } };
+    applyRules({ ...updated, accounts: { ...cachedAccounts, ...updated.accounts } });
     delivered.clear();
     expired.clear();
     sharedDelivered.clear();
@@ -160,7 +184,8 @@ async function main() {
     await saveResults();
     if (!trading) return;
     if (now - rulesReadAt >= ruleRefreshInterval) {
-      cachedRules = checkedState((await remote.read()).data);
+      const { data } = await withContext(remote.read(), '读取提醒规则失败');
+      applyRules(checkedState(data));
       rulesReadAt = Date.now();
     }
     const state = cachedRules;
@@ -169,7 +194,8 @@ async function main() {
       : []);
     const pending = [...legacy, ...sharedAlertTargets(state)];
     if (!pending.length) return;
-    const quotes = await fetchQuotes([...new Set(pending.map(({ alert }) => alert.symbol))], AbortSignal.timeout(10_000));
+    const symbols = [...new Set(pending.map(({ alert }) => alert.symbol))];
+    const quotes = await withContext(fetchQuotes(symbols, AbortSignal.timeout(10_000)), '查询股票行情失败');
 
     for (const { account, id, alert, device } of pending) {
       const deviceKey = account === undefined ? id : JSON.stringify([account, id]);
@@ -189,25 +215,26 @@ async function main() {
         const acceptedAt = new Date().toISOString();
         if (account === undefined) delivered.set(alert.id, acceptedAt);
         else sharedDelivered.set(JSON.stringify([account, alert.id, id]), acceptedAt);
-        console.log('已发送提醒 ' + alert.symbol + ' ' + direction);
+        log('推送服务已接受提醒 ' + alert.symbol + ' ' + direction);
       } catch (error) {
         if ([404, 410].includes(error.statusCode)) {
           (account === undefined ? expired : sharedExpired).set(deviceKey, device.endpoint);
-          console.error('一台设备的订阅已失效，请在对应 iPhone 上重新启用通知');
+          log('一台设备的订阅已失效，请在对应设备重新启用通知', console.error);
         } else {
-          console.error('提醒发送失败，将在仍满足阈值时重试' + (error.statusCode ? '（HTTP ' + error.statusCode + '）' : ''));
+          log('提醒发送失败，将在仍满足阈值时重试' + (error.statusCode ? '（HTTP ' + error.statusCode + '）' : ''), console.error);
         }
       }
     }
     await saveResults();
   }
 
-  console.log('家庭股票提醒已启动，每分钟检查行情，每 30 分钟刷新提醒规则。按 Ctrl+C 停止。');
+  const { total } = compareAlertRules(initial, initial);
+  log('股票提醒已启动，已读取 ' + total + ' 条规则。每分钟检查行情，每 30 分钟刷新规则。按 Ctrl+C 停止。');
   while (true) {
     try {
       await poll();
     } catch (error) {
-      console.error(new Date().toISOString(), error.message);
+      log(error.message, console.error);
     }
     await sleep(minute - Date.now() % minute);
   }
