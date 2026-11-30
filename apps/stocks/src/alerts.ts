@@ -8,6 +8,7 @@ export type PriceAlert = {
   kind: OrderKind;
   price: number;
   triggeredAt?: string;
+  disabled?: boolean;
   notifiedDevices?: string[];
 };
 export type PushDevice = { endpoint: string; keys: { p256dh: string; auth: string } };
@@ -134,12 +135,12 @@ export function enrollAlertDevice(state: AlertState, name: string, id: string, s
 }
 
 export function matchesAlert(alert: PriceAlert, price: number): boolean {
-  return !alert.triggeredAt && (alert.kind === 'buy' ? price <= alert.price : price >= alert.price);
+  return !alert.disabled && !alert.triggeredAt && (alert.kind === 'buy' ? price <= alert.price : price >= alert.price);
 }
 
 export function sharedAlertTargets(state: AlertState) {
   return Object.entries(state.accounts ?? {}).flatMap(([account, { alerts, devices }]) =>
-    alerts.filter(alert => !alert.triggeredAt).flatMap(alert => Object.entries(devices)
+    alerts.filter(alert => !alert.disabled && !alert.triggeredAt).flatMap(alert => Object.entries(devices)
       .filter(([id]) => !alert.notifiedDevices?.includes(id))
       .map(([id, device]) => ({ account, id, alert, device }))));
 }
@@ -156,7 +157,7 @@ export function applySharedAlertResults(
       .filter(([id, device]) => expired.get(JSON.stringify([name, id])) !== device.endpoint));
     const deviceIds = Object.keys(devices);
     const alerts = account.alerts.map(alert => {
-      if (alert.triggeredAt) return alert;
+      if (alert.disabled || alert.triggeredAt) return alert;
       const notified = new Set(alert.notifiedDevices);
       let acceptedAt: string | undefined;
       for (const id of Object.keys(account.devices)) {
@@ -181,8 +182,8 @@ function ruleDefinitions(state: AlertState) {
   const definitions = new Map<string, string>();
   const collect = (scope: string, groups: Record<string, { alerts: PriceAlert[] }>) => {
     for (const [name, { alerts }] of Object.entries(groups)) {
-      for (const { id, symbol, name: stock, kind, price } of alerts) {
-        definitions.set(JSON.stringify([scope, name, id]), JSON.stringify([symbol, stock, kind, price]));
+      for (const { id, symbol, name: stock, kind, price, disabled } of alerts) {
+        definitions.set(JSON.stringify([scope, name, id]), JSON.stringify([symbol, stock, kind, price, !!disabled]));
       }
     }
   };

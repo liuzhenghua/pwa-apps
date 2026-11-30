@@ -38,8 +38,8 @@ export function createAlertCloud(credential: string, folder: string) {
 
   function publishState(state: AlertState) {
     const alerts = alertAccount(state, account).alerts;
-    const cachedAlerts = alerts.map(({ id, symbol, name, kind, price, triggeredAt }) =>
-      ({ id, symbol, name, kind, price, triggeredAt }));
+    const cachedAlerts = alerts.map(({ id, symbol, name, kind, price, triggeredAt, disabled }) =>
+      ({ id, symbol, name, kind, price, triggeredAt, disabled }));
     try {
       saveStored(cacheKey, cachedAlerts);
     } catch { /* The live list is still available if local storage is disabled or full. */ }

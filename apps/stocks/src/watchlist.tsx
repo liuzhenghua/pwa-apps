@@ -103,7 +103,7 @@ function cycleDecision(history: TradePrice[], quote: Quote | undefined, buyObser
     const sellSignal = sellObservation(result, quote.price, rules);
     return {
       result, quantity, profit, profitRate,
-      buyObservation, sellObservation: !!sellSignal,
+      buyObservation, sellObservation: sellSignal?.scope,
     };
   } catch {
     return;
@@ -111,7 +111,7 @@ function cycleDecision(history: TradePrice[], quote: Quote | undefined, buyObser
 }
 
 type ObservationRow = {
-  action: string; basis: string; quantity?: number; rate: number; totalChange?: number; matched: boolean; boughtAfterSell?: boolean;
+  action: string; basis: string; quantity?: number; rate: number; totalChange?: number; matched: boolean; boughtAfterSell?: boolean; preferred?: boolean;
 };
 
 function comparisonRate(row: ObservationRow) {
@@ -119,7 +119,7 @@ function comparisonRate(row: ObservationRow) {
   if (!change) return { text: '持平', tone: undefined };
   const higher = change > 0;
   const buy = row.action === '买';
-  const direction = buy ? (higher ? '贵' : '省') : (higher ? '多' : '少');
+  const direction = buy ? (higher ? '贵' : '省') : (higher ? '赚' : '亏');
   return {
     text: direction + ' ' + Math.abs(row.rate).toFixed(2) + '%',
     tone: higher !== buy ? 'gain' : 'loss',
@@ -170,14 +170,17 @@ function observationRows(quote: Quote | undefined, buyRow: ObservationRow | unde
         action: '卖', basis: '最近成交（买）', quantity: latestLot.quantity,
         rate: percent(price - latestLot.price, latestLot.price), totalChange: (price - latestLot.price) * latestLot.quantity,
         matched: sellsAll ? !!decision.sellObservation : latestLot === lot && !!lowest,
+        preferred: !!decision.sellObservation && (sellsAll || (decision.sellObservation === 'lowest-buy' && latestLot === lot)),
       });
       if (!sellsAll) rows.push({ action: '全卖', basis: '剩余均价', quantity: decision.quantity, rate: decision.profitRate,
-        totalChange: decision.profit, matched: sameSale ? !!decision.sellObservation : whole });
+        totalChange: decision.profit, matched: sameSale ? !!decision.sellObservation : whole,
+        preferred: decision.sellObservation === 'all' || (sameSale && decision.sellObservation === 'lowest-buy') });
       if (lot && lot !== latestLot && !sameSale) rows.push({ action: '卖', basis: '剩余最低买价', quantity: lot.quantity,
-        rate: percent(price - lot.price, lot.price), totalChange: (price - lot.price) * lot.quantity, matched: !!lowest });
+        rate: percent(price - lot.price, lot.price), totalChange: (price - lot.price) * lot.quantity, matched: !!lowest,
+        preferred: decision.sellObservation === 'lowest-buy' });
     }
   }
-  return rows;
+  return rows.sort((left, right) => Number(!!right.preferred) - Number(!!left.preferred));
 }
 
 function DecisionSignals({ decision, hasQuote, hasCycle, idleBuyObservation }: {

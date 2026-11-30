@@ -160,7 +160,7 @@ export function AlertManager({ cloud, stock, close, context }: Props) {
     const saved = await run(async () => {
       const value = cents(price);
       if (original?.price === value) return;
-      const alert: PriceAlert = { ...target, kind, price: value, id: crypto.randomUUID() };
+      const alert: PriceAlert = { ...target, kind, price: value, disabled: original?.disabled, id: crypto.randomUUID() };
       try {
         await editAlerts(alerts => {
           if (!original) return [...alerts, alert];
@@ -186,6 +186,14 @@ export function AlertManager({ cloud, stock, close, context }: Props) {
 
   const hasRules = Boolean(state) || storedAlerts !== undefined;
   const alerts = (account?.alerts ?? storedAlerts ?? []).filter(alert => !stock || alert.symbol === stock.symbol);
+  function toggleAlert(alert: PriceAlert) {
+    const enable = Boolean(alert.disabled || alert.triggeredAt);
+    const id = crypto.randomUUID();
+    void run(() => editAlerts(items => items.map(item => item.id === alert.id
+      ? { ...item, id, disabled: enable ? undefined : true, triggeredAt: undefined, notifiedDevices: undefined }
+      : item)), enable ? '已启用提醒' : '已停用提醒');
+  }
+
   const content = <>
     {stock && <p className="muted">{stock.name} · {stock.symbol.slice(2)}</p>}
     {!stock && <div className="alert-device">
@@ -204,16 +212,13 @@ export function AlertManager({ cloud, stock, close, context }: Props) {
         <div>
           {!stock && <strong className="alert-stock-name">{alert.name} · {alert.symbol.slice(2)}</strong>}
           <strong>{alert.kind === 'buy' ? '买入 ≤ ' : '卖出 ≥ '}{money(alert.price)}</strong>
-          <span className="muted">{alert.triggeredAt ? '已触发' : '待触发'}</span>
+          <span className="muted">{alert.disabled ? '已停用' : alert.triggeredAt ? '已触发' : '待触发'}</span>
         </div>
         <button type="button" disabled={pending || !state} aria-label={'编辑 ' + alert.name + ' ' + money(alert.price) + ' 提醒'}
           onClick={() => openForm(alert, alert.kind, alert)}>编辑</button>
-        {alert.triggeredAt && <button type="button" disabled={pending || !state}
-          onClick={() => {
-            const id = crypto.randomUUID();
-            void run(() => editAlerts(items => items.map(item => item.id === alert.id ?
-              { ...item, id, triggeredAt: undefined, notifiedDevices: undefined } : item)), '已重新启用提醒');
-          }}>重新启用</button>}
+        <button type="button" disabled={pending || !state} onClick={() => toggleAlert(alert)}>
+          {alert.disabled || alert.triggeredAt ? '启用' : '停用'}
+        </button>
         <button type="button" disabled={pending || !state} aria-label={'移除 ' + alert.name + ' ' + money(alert.price) + ' 提醒'}
           onClick={() => void run(() => editAlerts(items => items.filter(item => item.id !== alert.id)), '已移除提醒')}>移除</button>
       </li>)}

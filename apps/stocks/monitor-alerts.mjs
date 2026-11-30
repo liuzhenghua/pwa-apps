@@ -158,7 +158,7 @@ async function main() {
       const state = checkedState(current);
       let changed = false;
       const devices = Object.fromEntries(Object.entries(state.devices).map(([id, device]) => {
-        const alerts = device.alerts.map(alert => delivered.has(alert.id) && !alert.triggeredAt
+        const alerts = device.alerts.map(alert => delivered.has(alert.id) && !alert.disabled && !alert.triggeredAt
           ? { ...alert, triggeredAt: delivered.get(alert.id) } : alert);
         const stale = expired.has(id) && expired.get(id) === device.subscription?.endpoint;
         if (!stale && !alerts.some((alert, index) => alert !== device.alerts[index])) return [id, device];
@@ -190,7 +190,7 @@ async function main() {
     }
     const state = cachedRules;
     const legacy = Object.entries(state.devices).flatMap(([id, device]) => device.subscription
-      ? device.alerts.filter(alert => !alert.triggeredAt).map(alert => ({ id, alert, device: device.subscription }))
+      ? device.alerts.filter(alert => !alert.disabled && !alert.triggeredAt).map(alert => ({ id, alert, device: device.subscription }))
       : []);
     const pending = [...legacy, ...sharedAlertTargets(state)];
     if (!pending.length) return;

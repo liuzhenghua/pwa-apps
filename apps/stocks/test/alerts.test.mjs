@@ -42,3 +42,12 @@ test('rule change counts exclude delivery status changes', () => {
   ] } } };
   assert.deepEqual(compareAlertRules(before, after), { added: 1, modified: 1, removed: 1, total: 3 });
 });
+
+test('paused rules are skipped even when their price threshold is met', () => {
+  const paused = { ...reminder, disabled: true };
+  const state = { devices: {}, accounts: { shared: { alerts: [paused], devices: { phone } } } };
+  assert.deepEqual(sharedAlertTargets(state), []);
+  assert.deepEqual(sharedAlertTargets({
+    ...state, accounts: { shared: { alerts: [reminder], devices: { phone } } },
+  }).map(target => target.alert), [reminder]);
+});
