@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ChartNoAxesCombined, CircleCheck, History, RefreshCw, Settings2, TrendingUp } from 'lucide-react';
 import { readStored, saveStored } from '@pwa-apps/shared';
 import { bundledToken, downloadLedger, loadArchiveYears, missingTokenBoxMessage, SyncConflict, syncGithub, type SyncDirection } from './backup.ts';
-import { deleteTrade, emptyLedger, finishCycle, recordPrice, validateLedger, type Ledger, type OrderKind, type Stock, type TradePrice } from './domain.ts';
+import { deleteTrade, editTrade, emptyLedger, finishCycle, recordPrice, validateLedger, type Ledger, type OrderKind, type Stock, type TradePrice } from './domain.ts';
 import { createAlertCloud } from './alert-cloud.ts';
 import { Settings, type SyncConfig } from './pages.tsx';
 import { useQuotes } from './quotes.ts';
@@ -50,6 +50,9 @@ function App() {
   }));
   const alertCloud = useMemo(() => createAlertCloud(config.credential, config.folder), [config.credential, config.folder]);
   const job = useRef(false);
+  const localJobVersion = useRef(0);
+  const syncJob = useRef(false);
+  const [syncing, setSyncing] = useState(false);
   const [syncRequest, setSyncRequest] = useState(1);
   const handledSyncRequest = useRef(0);
   const channel = useRef<BroadcastChannel | undefined>(undefined);
@@ -87,6 +90,7 @@ function App() {
   async function run(operation: () => Promise<void>, area?: Feedback['area']) {
     if (job.current) return false;
     job.current = true;
+    localJobVersion.current++;
     setBusy(true);
     setFeedback(undefined);
     try {
@@ -133,6 +137,14 @@ function App() {
     }, kind === 'buy' ? '买价已记录' : '卖价已记录');
   }
 
+  function updateTrade(stockId: string, index: number, entry: TradePrice, price: number, quantity: number) {
+    return change(current => {
+      if (!current.stocks.some(stock => stock.id === stockId)) throw Error('这只股票已移除');
+      return { ...current, stocks: current.stocks.map(stock =>
+        stock.id === stockId ? editTrade(stock, current.orders, index, entry, price, quantity) : stock) };
+    }, '交易记录已更新');
+  }
+
   function removeTrade(stockId: string, index: number, entry: TradePrice) {
     if (!window.confirm('删除这笔' + (entry.kind === 'buy' ? '买入' : '卖出') + '记录？持仓和周期收益会重新计算。')) {
       return Promise.resolve(false);
@@ -176,24 +188,35 @@ function App() {
     } catch { /* Settings remain available for this session. */ }
   }
 
-  function synchronize(direction: SyncDirection, automatic = false) {
-    if (!local) return;
-    void run(async () => {
+  async function synchronize(direction: SyncDirection, automatic = false) {
+    if (syncJob.current) return;
+    syncJob.current = true;
+    setSyncing(true);
+    try {
       if (!bundledToken) throw Error(missingTokenBoxMessage);
-      const result = await syncGithub(local, config.folder, config.credential, config.secret, direction, action =>
+      const snapshot = await readLocal();
+      const result = await syncGithub(snapshot, config.folder, config.credential, config.secret, direction, action =>
         window.confirm(action === 'upload' ? '用本机股票账簿覆盖云端备份？' : '用云端备份覆盖本机股票账簿？')
       );
       if (result.canceled) {
         setFeedback({ text: result.message });
         return;
       }
-      setLocal(result.local);
+      const version = localJobVersion.current;
+      const latest = await readLocal();
+      if (!job.current && version === localJobVersion.current) setLocal(latest);
       channel.current?.postMessage('update');
       setConflict(false);
       if (!automatic || result.message !== '本机与云端已同步') {
         setFeedback({ text: result.message, area: automatic ? 'startup-sync' : undefined });
       }
-    });
+    } catch (error) {
+      setConflict(error instanceof SyncConflict);
+      setFeedback({ text: error instanceof Error ? error.message : String(error), error: true });
+    } finally {
+      syncJob.current = false;
+      setSyncing(false);
+    }
   }
 
   useEffect(() => {
@@ -219,10 +242,10 @@ function App() {
   }, [alertCloud]);
 
   useEffect(() => {
-    if (handledSyncRequest.current === syncRequest || !local || busy || job.current || document.visibilityState !== 'visible') return;
+    if (handledSyncRequest.current === syncRequest || !local || busy || job.current || syncing || document.visibilityState !== 'visible') return;
     handledSyncRequest.current = syncRequest;
     if (bundledToken && navigator.onLine && config.folder.trim() && config.credential.trim() && config.secret) {
-      synchronize('auto', true);
+      void synchronize('auto', true);
     }
   });
 
@@ -252,11 +275,11 @@ function App() {
       {!local || !ledger ? <div className="panel muted">{feedback?.error
         ? <button onClick={() => void run(async () => setLocal(await readLocal()))}>重新读取数据</button>
         : '正在读取本机数据…'}</div> : <>
-        {tab === 'holdings' && <Watchlist ledger={ledger} busy={busy} add={saveStock} record={savePrice} endCycle={endCycle} removeTrade={removeTrade} remove={removeStock} market={market} alertCloud={alertCloud} />}
+        {tab === 'holdings' && <Watchlist ledger={ledger} busy={busy} add={saveStock} record={savePrice} updateTrade={updateTrade} endCycle={endCycle} removeTrade={removeTrade} remove={removeStock} market={market} alertCloud={alertCloud} />}
         {tab === 'trades' && <Transactions ledger={ledger} quotes={market.quotes} busy={busy} removeTrade={removeTrade}
           missingYears={local.archive?.missing} loadYears={loadYears} />}
         {tab === 'closed' && <Cycles ledger={ledger} quotes={market.quotes} busy={busy} missingYears={local.archive?.missing} loadYears={loadYears} />}
-        {tab === 'settings' && <Settings alertCloud={alertCloud} local={local} busy={busy} conflict={conflict}
+        {tab === 'settings' && <Settings alertCloud={alertCloud} local={local} busy={busy} syncing={syncing} conflict={conflict}
           config={config} setConfig={updateConfig} feedback={feedback?.area ? undefined : feedback}
           rulesFeedback={feedback?.area === 'rules' ? feedback : undefined}
           saveRules={rules => void change(current => ({ ...current, observationRules: rules }), { text: '观察规则已保存', area: 'rules' })}

@@ -78,8 +78,8 @@ function ObservationSettings({ rules, busy, save, feedback }: {
 }
 
 export type SyncConfig = { folder: string; credential: string; secret: string };
-export function Settings({ alertCloud, local, busy, conflict, config, setConfig, feedback, rulesFeedback, saveRules, sync, download, restore, clear }: {
-  alertCloud: AlertCloud; local: LocalState; busy: boolean; conflict: boolean; config: SyncConfig; setConfig: (config: SyncConfig) => void; feedback?: { text: string; error?: boolean };
+export function Settings({ alertCloud, local, busy, syncing, conflict, config, setConfig, feedback, rulesFeedback, saveRules, sync, download, restore, clear }: {
+  alertCloud: AlertCloud; local: LocalState; busy: boolean; syncing: boolean; conflict: boolean; config: SyncConfig; setConfig: (config: SyncConfig) => void; feedback?: { text: string; error?: boolean };
   rulesFeedback?: { text: string; error?: boolean };
   saveRules: (rules: ObservationRules) => void;
   sync: (direction: SyncDirection) => void; download: () => void;
@@ -107,7 +107,7 @@ export function Settings({ alertCloud, local, busy, conflict, config, setConfig,
   </>;
   return <>
     <section className="panel">
-      <div className="section-title"><h2><Cloud size={19} /> 数据同步与备份</h2><span className="muted">{point?.revision === local.ledger.revision ? '已与云端同步' : point ? '本地有更新待同步' : '未同步'}</span></div>
+      <div className="section-title"><h2><Cloud size={19} /> 数据同步与备份</h2><span className="muted">{syncing ? '同步中…' : point?.revision === local.ledger.revision ? '已与云端同步' : point ? '本地有更新待同步' : '未同步'}</span></div>
       {point && <p className="muted">上次同步 {dateLabel(point.time)}</p>}
       {!bundledToken && <p className="form-message" role="status">缺少 GitHub 同步配置。</p>}
       <div className="actions">
@@ -145,9 +145,9 @@ export function Settings({ alertCloud, local, busy, conflict, config, setConfig,
             setCleared(true);
           }}>清除已保存的口令</button>
           {conflict && <div className="actions">{conflictActions}</div>}
-          <button className="primary wide" disabled={busy}>{busy ? '同步中…' : '保存并同步'}</button>
+          <button className="primary wide" disabled={busy}>{syncing ? '同步中…' : '保存并同步'}</button>
           {cleared ? <p className="muted sync-message" role="status">已清除此浏览器保存的口令</p> :
-            busy ? <p className="muted sync-message" role="status">正在同步…</p> :
+            syncing ? <p className="muted sync-message" role="status">正在同步…</p> :
             feedback && <p className={feedback.error ? 'form-message sync-message' : 'muted sync-message'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
         </>}
       </form>

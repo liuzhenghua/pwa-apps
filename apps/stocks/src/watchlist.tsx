@@ -16,7 +16,7 @@ const quoteTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 
-type Editor = { type: 'add' } | { type: 'record'; stock: Stock; kind: OrderKind }
+type Editor = { type: 'add' } | { type: 'record'; stock: Stock; kind: OrderKind; original?: { index: number; entry: TradePrice } }
   | { type: 'stock'; stock: Stock }
   | { type: 'alerts'; stock: Stock }
   | { type: 'detail'; stock: Stock; kind: OrderKind; index: number; entry: PriceRecord; tradeIndex?: number };
@@ -25,6 +25,7 @@ type Props = {
   busy: boolean;
   add: (stock: Stock) => Promise<boolean>;
   record: (stock: Stock, kind: OrderKind, price: number, quantity: number) => Promise<boolean>;
+  updateTrade: (stockId: string, index: number, entry: TradePrice, price: number, quantity: number) => Promise<boolean>;
   endCycle: (stock: Stock) => Promise<boolean>;
   removeTrade: (stockId: string, index: number, entry: TradePrice) => Promise<boolean>;
   remove: (stock: Stock) => Promise<boolean>;
@@ -267,7 +268,7 @@ function SellPreview({ buys, value, quantity }: { buys: PriceRecord[]; value: st
   </section>;
 }
 
-export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, remove, market, alertCloud }: Props) {
+export function Watchlist({ ledger, busy, add, record, updateTrade, endCycle, removeTrade, remove, market, alertCloud }: Props) {
   const { quotes, missing, loading, refresh } = market;
   const [editor, setEditor] = useState<Editor>();
   const [value, setValue] = useState<string>();
@@ -282,9 +283,9 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
   function open(next: Editor) {
     pressedBackdrop.current = false;
     setError('');
-    const price = next.type === 'record' ? quotes.get(symbolFor(next.stock))?.price : undefined;
+    const price = next.type === 'record' ? next.original?.entry.price ?? quotes.get(symbolFor(next.stock))?.price : undefined;
     setValue(price === undefined ? undefined : (price / 100).toFixed(2));
-    setQuantity('');
+    setQuantity(next.type === 'record' ? String(next.original?.entry.quantity ?? '') : '');
     if (next.type === 'detail') {
       const expected = { ...next.entry, kind: next.kind };
       const history = tradePrices(next.stock, ledger.orders);
@@ -308,7 +309,10 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
         if (ledger.stocks.some(stock => stock.code === code && stock.market === market)) throw Error('这只股票已经添加');
         saved = await add({ id: crypto.randomUUID(), code, market, name: code, price: 0, priceUpdatedAt: new Date().toISOString() });
       } else {
-        saved = await record(editor.stock, editor.kind, cents(value ?? ''), shares(quantity));
+        const price = cents(value ?? '');
+        const count = shares(quantity);
+        saved = editor.original ? await updateTrade(editor.stock.id, editor.original.index, editor.original.entry, price, count)
+          : await record(editor.stock, editor.kind, price, count);
       }
       if (saved) dialog.current?.close();
       else setError('保存失败，请关闭后检查提示并重试');
@@ -334,7 +338,7 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
   const editorBuys = editorCycle.filter(entry => entry.kind === 'buy');
   const editorSells = editorCycle.filter(entry => entry.kind === 'sell');
   const transactionCount = editorCycle.length;
-  const sellMode = editor?.type === 'record' && editor.kind === 'sell';
+  const sellMode = editor?.type === 'record' && editor.kind === 'sell' && !editor.original;
   let sellLots: PriceRecord[] = [];
   if (sellMode) {
     try { sellLots = cycleResult(editorCycle).remainingBuyLots.slice(0, 3); } catch { /* Imported totals can exceed the supported range. */ }
@@ -502,7 +506,7 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
         }} close={() => dialog.current?.close()} />
         : editor && <form onSubmit={event => void submit(event)}>
         <div className="section-title editor-heading">
-          <h2 id="watch-editor-title">{editor.type === 'add' ? '添加股票' : editor.type === 'stock' ? '股票详情' : detail ? sideLabels[detail.kind] + (detail.index + 1) + '详情' : '记录' + sideLabels[editor.kind] + '价'}</h2>
+          <h2 id="watch-editor-title">{editor.type === 'add' ? '添加股票' : editor.type === 'stock' ? '股票详情' : detail ? sideLabels[detail.kind] + (detail.index + 1) + '详情' : (editor.type === 'record' && editor.original ? '编辑' : '记录') + sideLabels[editor.kind] + '价'}</h2>
           <button type="button" disabled={lockEditor} onClick={() => dialog.current?.close()}>关闭</button>
         </div>
         <div className="editor-content">
@@ -560,10 +564,15 @@ export function Watchlist({ ledger, busy, add, record, endCycle, removeTrade, re
           <button type="button" className="danger" disabled={busy || !transactionCount}
             onClick={async () => { if (await endCycle({ ...stockDetail, name: editorQuote?.name ?? stockDetail.name })) dialog.current?.close(); }}>结束周期</button>
         </div>
-          : detail ? detail.tradeIndex !== undefined && detail.tradeIndex >= 0 && <div className="editor-footer">
-            <button type="button" className="danger wide" disabled={busy} onClick={async () => {
+          : detail ? detail.tradeIndex !== undefined && detail.tradeIndex >= 0 && <div className="editor-footer stock-actions">
+            <button type="button" disabled={busy} onClick={event => {
+              event.preventDefault();
+              open({ type: 'record', stock: detail.stock, kind: detail.kind,
+                original: { index: detail.tradeIndex!, entry: { ...detail.entry, kind: detail.kind } } });
+            }}>编辑</button>
+            <button type="button" className="danger" disabled={busy} onClick={async () => {
               if (await removeTrade(detail.stock.id, detail.tradeIndex!, { ...detail.entry, kind: detail.kind })) dialog.current?.close();
-            }}>删除这笔</button>
+            }}>删除</button>
           </div> : <div className="editor-footer"><button className="primary wide" disabled={busy}>{addMode && busy ? '请稍候…' : '保存'}</button></div>}
       </form>}
     </dialog>

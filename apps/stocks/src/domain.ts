@@ -433,15 +433,26 @@ export function sameTrade(a: TradePrice, b: TradePrice): boolean {
   return a.kind === b.kind && a.time === b.time && a.price === b.price && a.quantity === b.quantity;
 }
 
+function revisedRecent(stock: Stock, orders: Ledger['orders'], kind: OrderKind, history: TradePrice[], nextHistory: TradePrice[]) {
+  const recent = recentPrices(stock, orders);
+  const preserved = recent[kind].filter(entry =>
+    !history.some(trade => sameTrade(trade, { ...entry, kind: kind })));
+  const nextRecent = [...nextHistory.filter(trade => trade.kind === kind), ...preserved]
+    .sort((a, b) => b.time.localeCompare(a.time)).slice(0, 3);
+  return { ...recent, [kind]: nextRecent };
+}
+
+export function editTrade(stock: Stock, orders: Ledger['orders'], index: number, expected: TradePrice, price: number, quantity: number): Stock {
+  const history = tradePrices(stock, orders);
+  if (!history[index] || !sameTrade(history[index], expected)) throw Error('这笔交易已变化，请重新打开后再编辑');
+  const nextHistory = history.map((trade, item) => item === index ? { ...expected, price, quantity } : trade);
+  return { ...stock, history: nextHistory, recent: revisedRecent(stock, orders, expected.kind, history, nextHistory) };
+}
+
 export function deleteTrade(stock: Stock, orders: Ledger['orders'], index: number, expected: TradePrice): Stock {
   const history = tradePrices(stock, orders);
   if (!history[index] || !sameTrade(history[index], expected)) throw Error('这笔交易已变化，请重新打开后再删除');
   const remaining = history.filter((_, item) => item !== index);
-  const recent = recentPrices(stock, orders);
-  const preserved = recent[expected.kind].filter(entry =>
-    !history.some(trade => sameTrade(trade, { ...entry, kind: expected.kind })));
-  const nextRecent = [...remaining.filter(trade => trade.kind === expected.kind), ...preserved]
-    .sort((a, b) => b.time.localeCompare(a.time)).slice(0, 3);
   let offset = history.length - 1 - index;
   const cycles = stock.cycles?.flatMap(cycle => {
     const contains = offset >= 0 && offset < cycle.count;
@@ -452,7 +463,7 @@ export function deleteTrade(stock: Stock, orders: Ledger['orders'], index: numbe
   return {
     ...stock,
     history: remaining,
-    recent: { ...recent, [expected.kind]: nextRecent },
+    recent: revisedRecent(stock, orders, expected.kind, history, remaining),
     ...(cycles ? { cycles } : {}),
   };
 }

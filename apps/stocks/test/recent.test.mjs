@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeCycle, buyObservationMatches, defaultObservationRules, cycleResult, deleteTrade, finishCycle, compareSellPrice, emptyLedger, latestTrade, reachesBuyObservation, recentPrices, remainingPosition, recordPrice, sharesForAmount, sellObservation, tradePrices, validateLedger } from '../src/domain.ts';
+import { activeCycle, buyObservationMatches, defaultObservationRules, cycleResult, deleteTrade, editTrade, finishCycle, compareSellPrice, emptyLedger, latestTrade, reachesBuyObservation, recentPrices, remainingPosition, recordPrice, sharesForAmount, sellObservation, tradePrices, validateLedger } from '../src/domain.ts';
 import { parseQuotes } from '../src/quotes.ts';
 
 const stock = { id: 'test', name: '600000', code: '600000', market: '沪市', price: 0, priceUpdatedAt: '2026-11-23T01:30:00.000Z' };
@@ -194,4 +194,15 @@ test('sell reference stays on a partially used lot, then falls back to the prior
   assert.equal(complete.remainingBuyCost, 141600);
   assert.equal(complete.realized, 8600);
   assert.deepEqual(cycleResult([firstSale, ...buys], false).remainingBuyLots, [{ ...entry(462, 31), quantity: 500 }]);
+});
+
+test('editing a trade preserves its time, side and cycle boundary', () => {
+  const recorded = recordPrice(stock, [], 'buy', { ...entry(1000, 31), quantity: 100 });
+  const closed = finishCycle(recorded, [], entry(1000, 32).time);
+  const original = tradePrices(closed, [])[0];
+  const revised = editTrade(closed, [], 0, original, 1050, 200);
+  assert.deepEqual(tradePrices(revised, []), [{ ...original, price: 1050, quantity: 200 }]);
+  assert.equal(recentPrices(revised, []).buy[0].price, 1050);
+  assert.deepEqual(revised.cycles, closed.cycles);
+  assert.throws(() => editTrade(revised, [], 0, original, 1001, 300), /已变化/);
 });

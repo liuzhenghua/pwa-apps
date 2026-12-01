@@ -30,7 +30,7 @@ export async function readLocal(): Promise<LocalState> {
   });
 }
 
-export async function updateLocal(revision: string, update: (current: LocalState) => LocalState): Promise<LocalState> {
+export async function updateLocal(revision: string | undefined, update: (current: LocalState) => LocalState): Promise<LocalState> {
   const db = await open();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('ledger', 'readwrite');
@@ -40,7 +40,7 @@ export async function updateLocal(revision: string, update: (current: LocalState
     request.onsuccess = () => {
       try {
         const current: LocalState = request.result ?? initial();
-        if (current.ledger.revision !== revision) throw Error('数据已在其他标签页修改，请刷新本地数据后重试');
+        if (revision !== undefined && current.ledger.revision !== revision) throw Error('数据已在其他标签页修改，请刷新本地数据后重试');
         next = update(current);
         validateLedger(next.ledger);
         store.put(next, 'current');

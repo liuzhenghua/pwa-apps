@@ -294,4 +294,23 @@ test('encrypted yearly sync uses stable paths and publishes complete snapshots a
   assert.equal(matchesAlert(second, 2400), true);
   assert.equal(matchesAlert(second, 2399), false);
   assert.equal(matchesAlert({ ...second, triggeredAt: stock.priceUpdatedAt }, 2400), false);
+
+  const beforeUpload = await readLocal();
+  const uploading = await updateLocal(beforeUpload.ledger.revision, state => ({
+    ...state, ledger: { ...state.ledger, revision: 'upload-snapshot' },
+  }));
+  await updateLocal('upload-snapshot', state => ({
+    ...state, ledger: { ...state.ledger, revision: 'new-local-edit' },
+  }));
+  const uploadedSnapshot = await sync(uploading);
+  assert.equal(uploadedSnapshot.local.ledger.revision, 'new-local-edit');
+  assert.equal(uploadedSnapshot.local.sync['test-ledger'].revision, 'upload-snapshot');
+
+  const downloadSnapshot = await readLocal();
+  await updateLocal('new-local-edit', state => ({
+    ...state, ledger: { ...state.ledger, revision: 'edit-before-download' },
+  }));
+  await assert.rejects(sync(downloadSnapshot, 'download', () => true), /同步期间本机有新修改/);
+  assert.equal((await readLocal()).ledger.revision, 'edit-before-download');
+
 });

@@ -257,14 +257,18 @@ export async function syncGithub(
     }
   }
 
-  const next = await updateLocal(ledger.revision, current => {
+  const next = await updateLocal(undefined, current => {
+    const editedDuringSync = current.ledger.revision !== ledger.revision;
+    if (action === 'download' && editedDuringSync) {
+      throw new SyncConflict('同步期间本机有新修改，已保留本机记录。请重新同步。');
+    }
     if (action === 'upload' && archive && current.archive?.folder === archive.folder) {
       const stillMissing = current.archive.missing;
       archive = { ...archive, missing: archive.missing.filter(year => stillMissing.includes(year)) };
     }
     return {
       ...current, ledger: action === 'download' ? nextLedger : current.ledger,
-      archive: action === 'auto' ? current.archive : archive,
+      archive: action === 'auto' || (editedDuringSync && current.archive && current.archive.folder !== folder) ? current.archive : archive,
       sync: { ...current.sync, [folder]: { revision: nextLedger.revision, sha, time: Date.now() } },
     };
   });
