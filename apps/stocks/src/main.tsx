@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Toast } from './toast.tsx';
 import { createRoot } from 'react-dom/client';
 import { ChartNoAxesCombined, CircleCheck, History, RefreshCw, Settings2, TrendingUp } from 'lucide-react';
 import { readStored, saveStored } from '@pwa-apps/shared';
@@ -24,13 +25,6 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
   const [conflict, setConflict] = useState(false);
-  useEffect(() => {
-    if (feedback?.area !== 'startup-sync') return;
-    const timer = window.setTimeout(() => {
-      setFeedback(current => current === feedback ? undefined : current);
-    }, 2800);
-    return () => window.clearTimeout(timer);
-  }, [feedback]);
   useEffect(() => {
     const root = document.documentElement;
     const clearTouchFocus = () => root.removeAttribute('data-touch-focus');
@@ -265,13 +259,13 @@ function App() {
         <div className="brand"><span className="brand-mark"><ChartNoAxesCombined size={22} /></span><strong>股票账簿</strong></div>
       </div>
     </header>
-    {feedback?.area === 'startup-sync' && <div className="startup-sync-toast" role="status">{feedback.text}</div>}
+    {feedback && !feedback.error && <div className="app-toast"><Toast text={feedback.text} /></div>}
     <main className="shell">
       {(tab !== 'holdings' || !ledger) && <div className="page-heading">
         <h1>{tabLabels[tab]}</h1>
         {busy && <span className="busy" role="status"><RefreshCw size={16} /> 处理中</span>}
       </div>}
-      {feedback && !feedback.area && <div className={'feedback ' + (feedback.error ? 'error' : '')} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</div>}
+      {feedback?.error && !feedback.area && <div className="feedback error" role="alert">{feedback.text}</div>}
       {!local || !ledger ? <div className="panel muted">{feedback?.error
         ? <button onClick={() => void run(async () => setLocal(await readLocal()))}>重新读取数据</button>
         : '正在读取本机数据…'}</div> : <>

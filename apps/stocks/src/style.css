@@ -397,24 +397,22 @@ td small { margin-top: 2px; }
 
   .editable-trades .icon-button { width: 38px; min-height: 44px; border-color: transparent; background: transparent; }
 }
-.rule-save-status:empty { display: none; }
-.rule-save-status { margin-right: auto; color: #087451; font-size: var(--text-small); }
 
 
-.startup-sync-toast {
+.toast {
   position: fixed;
   z-index: 4;
-  bottom: calc(82px + env(safe-area-inset-bottom));
+  bottom: max(calc(96px + env(safe-area-inset-bottom)), 20dvh);
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100% - 28px);
   padding: 8px 14px;
-  border-radius: 9px;
+  border-radius: 999px;
   background: var(--navy);
   color: #fff;
   font-size: var(--text-small);
+  text-align: center;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
-@media (max-width: 669px) {
-  .startup-sync-toast { bottom: calc(70px + env(safe-area-inset-bottom)); }
-}
+body:has(.sync-config-dialog[open]) .app-toast { display: none; }

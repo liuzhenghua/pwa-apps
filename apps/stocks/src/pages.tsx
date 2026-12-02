@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { Toast } from './toast.tsx';
 import { Cloud, Download, Upload } from 'lucide-react';
 import { bundledToken, missingTokenBoxMessage, repository, type SyncDirection } from './backup.ts';
 import { defaultObservationRules, validateObservationRules, type ObservationRules, type RuleMatch } from './domain.ts';
@@ -34,7 +35,6 @@ function ObservationSettings({ rules, busy, save, feedback }: {
   rules: ObservationRules; busy: boolean; save: (rules: ObservationRules) => void; feedback?: { text: string; error?: boolean };
 }) {
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,7 +53,7 @@ function ObservationSettings({ rules, busy, save, feedback }: {
     }
   }
 
-  return <form className="panel observation-settings" onSubmit={submit} onChange={() => setEditing(true)}>
+  return <form className="panel observation-settings" onSubmit={submit}>
     <h2>买卖观察规则</h2>
     <fieldset disabled={busy}>
       <legend>买入观察</legend>
@@ -69,7 +69,6 @@ function ObservationSettings({ rules, busy, save, feedback }: {
     </fieldset>
     {error && <p className="form-message" role="alert">{error}</p>}
     <div className="actions">
-      <span className="rule-save-status" role="status" aria-live="polite">{!editing && !feedback?.error ? feedback?.text : ''}</span>
       <button type="button" disabled={busy} onClick={() => { setError(''); save(defaultObservationRules); }}>恢复默认</button>
       <button className="primary" disabled={busy}>保存规则</button>
     </div>
@@ -116,7 +115,7 @@ export function Settings({ alertCloud, local, busy, syncing, conflict, config, s
         <button type="button" disabled={busy} onClick={openConfig}>同步配置</button>
       </div>
     </section>
-    <dialog ref={dialog} className="sync-dialog" aria-labelledby="sync-config-title" onCancel={event => { if (busy) event.preventDefault(); }}>
+    <dialog ref={dialog} className="sync-dialog sync-config-dialog" aria-labelledby="sync-config-title" onCancel={event => { if (busy) event.preventDefault(); }}>
       <form onSubmit={event => { event.preventDefault(); if (bundledToken) { setCleared(false); sync('auto'); } }}>
         <div className="section-title">
           <h2 id="sync-config-title">同步配置</h2>
@@ -146,9 +145,9 @@ export function Settings({ alertCloud, local, busy, syncing, conflict, config, s
           }}>清除已保存的口令</button>
           {conflict && <div className="actions">{conflictActions}</div>}
           <button className="primary wide" disabled={busy}>{syncing ? '同步中…' : '保存并同步'}</button>
-          {cleared ? <p className="muted sync-message" role="status">已清除此浏览器保存的口令</p> :
+          {cleared ? <Toast text="已清除此浏览器保存的口令" /> :
             syncing ? <p className="muted sync-message" role="status">正在同步…</p> :
-            feedback && <p className={feedback.error ? 'form-message sync-message' : 'muted sync-message'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+            feedback && (feedback.error ? <p className="form-message sync-message" role="alert">{feedback.text}</p> : <Toast text={feedback.text} />)}
         </>}
       </form>
     </dialog>

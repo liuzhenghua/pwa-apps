@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Toast } from './toast.tsx';
 import { cents, type OrderKind } from './domain.ts';
 import { money } from './format.ts';
 import { alertAccount, enrollAlertDevice, updateAlertAccount, type PriceAlert } from './alerts.ts';
@@ -228,7 +229,7 @@ export function AlertManager({ cloud, stock, close, context }: Props) {
     {loadError && <p className="form-message" role="alert">{loadError}</p>}
   </>;
   const feedback = error ? <p className="form-message" role="alert">{error}</p>
-    : message && <p className="muted" role="status">{message}</p>;
+    : message && <Toast text={message} />;
 
   const enableButton = state && notification && !enabled && <button type="button" className="alert-enable" disabled={pending}
     onClick={() => void enable()}>启用通知</button>;
