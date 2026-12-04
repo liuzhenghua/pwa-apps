@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toast } from './toast.tsx';
 import { createRoot } from 'react-dom/client';
 import { ChartNoAxesCombined, CircleCheck, History, RefreshCw, Settings2, TrendingUp } from 'lucide-react';
@@ -99,6 +99,7 @@ function App() {
     } finally {
       job.current = false;
       setBusy(false);
+      if (document.visibilityState === 'hidden') void synchronize('auto', 'background');
     }
   }
 
@@ -182,13 +183,17 @@ function App() {
     } catch { /* Settings remain available for this session. */ }
   }
 
-  async function synchronize(direction: SyncDirection, automatic = false) {
+  const synchronize = useCallback(async (direction: SyncDirection, trigger: 'manual' | 'foreground' | 'background' = 'manual') => {
     if (syncJob.current) return;
+    const folder = config.folder.trim();
+    const background = trigger === 'background';
+    if (background && (job.current || !bundledToken || !navigator.onLine || !folder || !config.credential.trim() || !config.secret)) return;
     syncJob.current = true;
-    setSyncing(true);
     try {
       if (!bundledToken) throw Error(missingTokenBoxMessage);
       const snapshot = await readLocal();
+      if (background && snapshot.ledger.revision === (snapshot.sync?.[folder]?.revision ?? 'empty')) return;
+      setSyncing(true);
       const result = await syncGithub(snapshot, config.folder, config.credential, config.secret, direction, action =>
         window.confirm(action === 'upload' ? '用本机股票账簿覆盖云端备份？' : '用云端备份覆盖本机股票账簿？')
       );
@@ -201,8 +206,8 @@ function App() {
       if (!job.current && version === localJobVersion.current) setLocal(latest);
       channel.current?.postMessage('update');
       setConflict(false);
-      if (!automatic || result.message !== '本机与云端已同步') {
-        setFeedback({ text: result.message, area: automatic ? 'startup-sync' : undefined });
+      if (trigger === 'manual' || result.message !== '本机与云端已同步') {
+        setFeedback({ text: result.message, area: trigger === 'manual' ? undefined : 'startup-sync' });
       }
     } catch (error) {
       setConflict(error instanceof SyncConflict);
@@ -210,8 +215,9 @@ function App() {
     } finally {
       syncJob.current = false;
       setSyncing(false);
+      if (background && document.visibilityState === 'visible') setSyncRequest(request => request + 1);
     }
-  }
+  }, [config]);
 
   useEffect(() => {
     function preloadAlerts() {
@@ -224,22 +230,27 @@ function App() {
       setSyncRequest(request => request + 1);
     }
 
+    function handleVisibility() {
+      if (document.visibilityState === 'hidden') void synchronize('auto', 'background');
+      else requestForegroundSync();
+    }
+
     // Sync settings are edited live, so avoid fetching for each intermediate value.
     const preloadTimer = window.setTimeout(preloadAlerts, 250);
-    document.addEventListener('visibilitychange', requestForegroundSync);
+    document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', requestForegroundSync);
     return () => {
       window.clearTimeout(preloadTimer);
-      document.removeEventListener('visibilitychange', requestForegroundSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', requestForegroundSync);
     };
-  }, [alertCloud]);
+  }, [alertCloud, synchronize]);
 
   useEffect(() => {
     if (handledSyncRequest.current === syncRequest || !local || busy || job.current || syncing || document.visibilityState !== 'visible') return;
     handledSyncRequest.current = syncRequest;
     if (bundledToken && navigator.onLine && config.folder.trim() && config.credential.trim() && config.secret) {
-      void synchronize('auto', true);
+      void synchronize('auto', 'foreground');
     }
   });
 
